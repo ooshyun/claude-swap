@@ -230,3 +230,8 @@ def format_age(started_at_ms: int) -> str:
     if elapsed < 86400:
         return f"{elapsed // 3600}h ago"
     return f"{elapsed // 86400}d ago"
+
+
+def format_pct(pct: float, precision: int = 0) -> str:
+    text = f"{pct:.{precision}f}"
+    return text.rstrip("0").rstrip(".") if precision else text

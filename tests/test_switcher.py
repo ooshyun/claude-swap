@@ -1341,6 +1341,57 @@ class TestListAccountsCodex:
         assert "usageError" not in block
         assert "codex" not in self._list(switcher, None, json_output=True)
 
+    def test_list_prints_antigravity_sections(
+        self, temp_home, mock_claude_config, sample_sequence_data, capsys,
+        antigravity_tool,
+    ):
+        with patch("claude_swap.switcher.read_antigravity_usage", return_value=antigravity_tool):
+            self._list(self._switcher(sample_sequence_data), self._codex())
+        output = capsys.readouterr().out
+        assert output.index("Codex [plus]") < output.index("Antigravity [pro]")
+        assert output.split("Antigravity [pro]", 1)[1].split("\n\n", 1)[0] + "\n" == (
+            "\n    Gemini\n"
+            "     ├ 5h: 1.4%\n"
+            "     └ 7d: 0.3%\n"
+            "    Claude\n"
+            "     ├ 5h:   0%\n"
+            "     └ 7d:   0%\n"
+        )
+
+    def test_json_keeps_codex_shape_and_adds_antigravity_sections(
+        self, temp_home, mock_claude_config, sample_sequence_data, antigravity_tool,
+    ):
+        with patch("claude_swap.switcher.read_antigravity_usage", return_value=antigravity_tool):
+            payload = self._list(self._switcher(sample_sequence_data), self._codex(), json_output=True)
+        assert payload["codex"]["source"] == "live"
+        assert "sections" not in payload["codex"]
+        assert payload["antigravity"] == {
+            "plan": "pro", "source": "ocx", "sections": [
+                {
+                    "label": "Gemini",
+                    "usage": {"fiveHour": {"pct": 1.39706}, "sevenDay": {"pct": 0.349265}},
+                    "usageFetchedAt": 1796117220.918, "usageAgeSeconds": 0,
+                },
+                {
+                    "label": "Claude",
+                    "usage": {"fiveHour": {"pct": 0.0}, "sevenDay": {"pct": 0.0}},
+                    "usageFetchedAt": 1796117220.918, "usageAgeSeconds": 0,
+                },
+            ],
+        }
+
+    def test_snapshot_contains_tools_in_display_order(
+        self, temp_home, mock_claude_config, sample_sequence_data, antigravity_tool,
+    ):
+        switcher = self._switcher(sample_sequence_data)
+        codex = self._codex()
+        with patch("claude_swap.switcher.read_codex_usage", return_value=codex), \
+             patch("claude_swap.switcher.read_antigravity_usage", return_value=antigravity_tool) as read, \
+             patch.object(switcher, "_collect_usage_entries", return_value={"1": UsageEntry(), "2": UsageEntry()}):
+            snapshot = switcher.accounts_snapshot(fetch=set())
+        assert snapshot.tools == (codex, antigravity_tool)
+        assert read.call_args.kwargs == {"fetch": False}
+
 
 class TestListAccountsUsage:
     """Test list_accounts shows usage info."""

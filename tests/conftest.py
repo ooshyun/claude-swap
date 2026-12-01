@@ -879,3 +879,33 @@ def pytest_collection_modifyitems(items):
     for item in items:
         if item.get_closest_marker("no_keychain_fake"):
             item.add_marker(pytest.mark.xdist_group("real-keychain"))
+
+
+@pytest.fixture(autouse=True)
+def block_real_ocx(monkeypatch):
+    from claude_swap import antigravity_usage
+
+    monkeypatch.setattr(antigravity_usage, "_find_ocx", lambda: None)
+
+
+@pytest.fixture
+def antigravity_tool():
+    from claude_swap.tool_usage import ToolSection, ToolUsage
+    from claude_swap.usage_store import UsageEntry
+
+    return ToolUsage(
+        key="antigravity", name="Antigravity", plan="pro", note=None,
+        sections=(
+            ToolSection("Gemini", UsageEntry(
+                last_good={
+                    "five_hour": {"pct": 1.39706},
+                    "seven_day": {"pct": 0.349265},
+                },
+                fetched_at=1796117220.918, age_s=0,
+            )),
+            ToolSection("Claude", UsageEntry(
+                last_good={"five_hour": {"pct": 0.0}, "seven_day": {"pct": 0.0}},
+                fetched_at=1796117220.918, age_s=0,
+            )),
+        ),
+    )

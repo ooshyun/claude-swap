@@ -72,6 +72,7 @@ from claude_swap.printer import (
     entrypoint_label,
     error,
     format_age,
+    format_pct,
     ide_short_name,
     muted,
     warning,
@@ -87,6 +88,7 @@ from claude_swap.paths import (
 from claude_swap.process_detection import get_running_instances
 from claude_swap import poll_policy
 from claude_swap.codex_usage import read_codex_usage
+from claude_swap.antigravity_usage import read_antigravity_usage
 from claude_swap.tool_usage import ToolUsage
 from claude_swap.settings import (
     SETTING_SPECS,
@@ -140,7 +142,9 @@ def _pace_marker(window: dict, fetched_at: float | None) -> str:
     return "  (ahead of pace)" if result and result.ahead else ""
 
 
-def _format_usage_lines(usage: dict, fetched_at: float | None = None) -> list[str]:
+def _format_usage_lines(
+    usage: dict, fetched_at: float | None = None, *, precision: int = 0,
+) -> list[str]:
     # Collect (label, body) rows first, then pad every label to the widest one so
     # per-model names (e.g. "Fable") don't shift the columns of the other lines.
     rows: list[tuple[str, str]] = []
@@ -151,9 +155,9 @@ def _format_usage_lines(usage: dict, fetched_at: float | None = None) -> list[st
         pct = spend["pct"]
         cell = oauth.fresh_reset_strings(spend)
         if cell:
-            rows.append(("$$", f"{pct:>3.0f}%   resets {cell[1]:<12}  ${used:,.2f} / ${limit:,.2f}"))
+            rows.append(("$$", f"{format_pct(pct, precision):>3}%   resets {cell[1]:<12}  ${used:,.2f} / ${limit:,.2f}"))
         else:
-            rows.append(("$$", f"{pct:>3.0f}%   ${used:,.2f} / ${limit:,.2f}"))
+            rows.append(("$$", f"{format_pct(pct, precision):>3}%   ${used:,.2f} / ${limit:,.2f}"))
     for label, w in (("5h", usage.get("five_hour")), ("7d", usage.get("seven_day"))):
         if w:
             # Pace only applies to the weekly (7d) window, never 5h (issue #125).
@@ -161,9 +165,9 @@ def _format_usage_lines(usage: dict, fetched_at: float | None = None) -> list[st
             cell = oauth.fresh_reset_strings(w)
             if cell:
                 countdown, clock = cell
-                rows.append((label, f"{w['pct']:>3.0f}%   resets {clock:<12}  in {countdown}{marker}"))
+                rows.append((label, f"{format_pct(w['pct'], precision):>3}%   resets {clock:<12}  in {countdown}{marker}"))
             else:
-                rows.append((label, f"{w['pct']:>3.0f}%{marker}"))
+                rows.append((label, f"{format_pct(w['pct'], precision):>3}%{marker}"))
     for w in usage.get("scoped") or []:
         # Per-model weekly limits (e.g. Fable). Flag ones at/over the limit so a
         # maxed model — the usual reason to switch — stands out.
@@ -171,9 +175,9 @@ def _format_usage_lines(usage: dict, fetched_at: float | None = None) -> list[st
         cell = oauth.fresh_reset_strings(w)
         if cell:
             countdown, clock = cell
-            rows.append((w["name"], f"{w['pct']:>3.0f}%   resets {clock:<12}  in {countdown}{marker}"))
+            rows.append((w["name"], f"{format_pct(w['pct'], precision):>3}%   resets {clock:<12}  in {countdown}{marker}"))
         else:
-            rows.append((w["name"], f"{w['pct']:>3.0f}%{marker}"))
+            rows.append((w["name"], f"{format_pct(w['pct'], precision):>3}%{marker}"))
     width = max((len(label) for label, _ in rows), default=0) + 1  # label + ':'
     return [f"{label + ':':<{width}} {body}" for label, body in rows]
 
@@ -240,7 +244,7 @@ def last_seen_note(entry: UsageEntry) -> str | None:
     )
 
 
-def _usage_entry_lines(entry: UsageEntry) -> list[str]:
+def _usage_entry_lines(entry: UsageEntry, *, precision: int = 0) -> list[str]:
     """Styled usage lines (sans indent) for one account's entry.
 
     Sentinel states render their note first, with a supplementary "last seen"
@@ -256,7 +260,7 @@ def _usage_entry_lines(entry: UsageEntry) -> list[str]:
             out.append(f"{dimmed('└')} {muted(last_seen)}")
         return out
     if entry.last_good is not None:
-        lines = _format_usage_lines(entry.last_good, entry.fetched_at)
+        lines = _format_usage_lines(entry.last_good, entry.fetched_at, precision=precision)
         if (
             lines
             and entry.age_s is not None
@@ -1829,8 +1833,11 @@ class ClaudeAccountSwitcher:
         )
 
     def _read_tool_usage(self, *, fetch: bool) -> tuple[ToolUsage, ...]:
-        codex = read_codex_usage(self.backup_dir / "cache", fetch=fetch)
-        return (codex,) if codex is not None else ()
+        cache_dir = self.backup_dir / "cache"
+        return tuple(tool for tool in (
+            read_codex_usage(cache_dir, fetch=fetch),
+            read_antigravity_usage(cache_dir, fetch=fetch),
+        ) if tool is not None)
 
     def usage_fetch_stamps(self) -> dict[str, float | None]:
         """Per-slot ``fetchedAt`` snapshot from the usage store — a pure file
@@ -5747,7 +5754,7 @@ class ClaudeAccountSwitcher:
             for section in tool.sections:
                 if section.label is not None:
                     print(f"    {muted(section.label)}")
-                for line in _usage_entry_lines(section.entry):
+                for line in _usage_entry_lines(section.entry, precision=int(tool.key == "antigravity")):
                     print(f"     {line}")
             if tool.note:
                 print(f"     {muted(tool.note)}")
