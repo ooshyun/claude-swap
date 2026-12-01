@@ -18,7 +18,6 @@ from claude_swap import pace
 from claude_swap.json_output import USAGE_API_KEY
 from claude_swap.tool_usage import ToolUsage
 from claude_swap.models import AccountSnapshot
-from claude_swap.printer import format_pct
 from claude_swap.switcher import ERROR_NOTES
 from claude_swap.usage_store import STALE_OK_S, UsageEntry
 from claude_swap.tui import data
@@ -77,7 +76,6 @@ def usage_bar(
     stale: bool = False,
     threshold: float | None = None,
     palette: Palette = Palette.DARK,
-    precision: int = 0,
 ) -> Text:
     """One full bar line: ``5h ━━━━╸────┃──  47%  resets 2h 13m · 20:39``."""
     text = Text()
@@ -87,7 +85,7 @@ def usage_bar(
         text.append("  usage unknown", style=palette.muted)
     else:
         color = palette.severity(pct)
-        text.append(f" {format_pct(pct, precision):>3}%", style=f"{color} dim" if stale else color)
+        text.append(f" {pct:3.0f}%", style=f"{color} dim" if stale else color)
     if suffix:
         text.append(f"  {suffix}", style=palette.muted)
     return text
@@ -233,16 +231,15 @@ def _append_usage_bars(
     *,
     threshold: float | None,
     palette: Palette,
-    precision: int = 0,
 ) -> None:
     """Append one indented bar row per usage window (shared by the account
     cards and tool blocks)."""
     stale = usage.age_s is not None and usage.age_s > STALE_OK_S
     label_width = max(len(label) for label, _pct, _suffix, _full in rows)
     bar_width = max(12, min(30, width - 42 - label_width))
+    # everything on a row except the suffix: indent, label, bar, " NNN%", gap
+    row_overhead = 4 + label_width + 1 + bar_width + 5 + 2
     for label, pct, suffix, suffix_full in rows:
-        pct_width = max(3, len(format_pct(pct, precision)))
-        row_overhead = 4 + label_width + 1 + bar_width + pct_width + 4
         # per-row: show the absolute clock only where it fits, so a long
         # spend row degrading doesn't cost the 5h/7d rows their clocks
         if suffix_full != suffix and row_overhead + len(suffix_full) <= width:
@@ -257,7 +254,6 @@ def _append_usage_bars(
                 stale=stale,
                 threshold=threshold,
                 palette=palette,
-                precision=precision,
             )
         )
 
@@ -293,10 +289,7 @@ def tool_block_text(
             continue
         has_rows = True
         # The threshold belongs to Claude auto-switch, not external tools.
-        _append_usage_bars(
-            text, entry, rows, width, threshold=None, palette=palette,
-            precision=int(tool.key == "antigravity"),
-        )
+        _append_usage_bars(text, entry, rows, width, threshold=None, palette=palette)
     if has_rows and tool.note:
         text.append("\n    ")
         text.append(tool.note, style=palette.muted)

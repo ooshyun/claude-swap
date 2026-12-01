@@ -72,7 +72,6 @@ from claude_swap.printer import (
     entrypoint_label,
     error,
     format_age,
-    format_pct,
     ide_short_name,
     muted,
     warning,
@@ -142,9 +141,7 @@ def _pace_marker(window: dict, fetched_at: float | None) -> str:
     return "  (ahead of pace)" if result and result.ahead else ""
 
 
-def _format_usage_lines(
-    usage: dict, fetched_at: float | None = None, *, precision: int = 0,
-) -> list[str]:
+def _format_usage_lines(usage: dict, fetched_at: float | None = None) -> list[str]:
     # Collect (label, body) rows first, then pad every label to the widest one so
     # per-model names (e.g. "Fable") don't shift the columns of the other lines.
     rows: list[tuple[str, str]] = []
@@ -155,9 +152,9 @@ def _format_usage_lines(
         pct = spend["pct"]
         cell = oauth.fresh_reset_strings(spend)
         if cell:
-            rows.append(("$$", f"{format_pct(pct, precision):>3}%   resets {cell[1]:<12}  ${used:,.2f} / ${limit:,.2f}"))
+            rows.append(("$$", f"{pct:>3.0f}%   resets {cell[1]:<12}  ${used:,.2f} / ${limit:,.2f}"))
         else:
-            rows.append(("$$", f"{format_pct(pct, precision):>3}%   ${used:,.2f} / ${limit:,.2f}"))
+            rows.append(("$$", f"{pct:>3.0f}%   ${used:,.2f} / ${limit:,.2f}"))
     for label, w in (("5h", usage.get("five_hour")), ("7d", usage.get("seven_day"))):
         if w:
             # Pace only applies to the weekly (7d) window, never 5h (issue #125).
@@ -165,9 +162,9 @@ def _format_usage_lines(
             cell = oauth.fresh_reset_strings(w)
             if cell:
                 countdown, clock = cell
-                rows.append((label, f"{format_pct(w['pct'], precision):>3}%   resets {clock:<12}  in {countdown}{marker}"))
+                rows.append((label, f"{w['pct']:>3.0f}%   resets {clock:<12}  in {countdown}{marker}"))
             else:
-                rows.append((label, f"{format_pct(w['pct'], precision):>3}%{marker}"))
+                rows.append((label, f"{w['pct']:>3.0f}%{marker}"))
     for w in usage.get("scoped") or []:
         # Per-model weekly limits (e.g. Fable). Flag ones at/over the limit so a
         # maxed model — the usual reason to switch — stands out.
@@ -175,9 +172,9 @@ def _format_usage_lines(
         cell = oauth.fresh_reset_strings(w)
         if cell:
             countdown, clock = cell
-            rows.append((w["name"], f"{format_pct(w['pct'], precision):>3}%   resets {clock:<12}  in {countdown}{marker}"))
+            rows.append((w["name"], f"{w['pct']:>3.0f}%   resets {clock:<12}  in {countdown}{marker}"))
         else:
-            rows.append((w["name"], f"{format_pct(w['pct'], precision):>3}%{marker}"))
+            rows.append((w["name"], f"{w['pct']:>3.0f}%{marker}"))
     width = max((len(label) for label, _ in rows), default=0) + 1  # label + ':'
     return [f"{label + ':':<{width}} {body}" for label, body in rows]
 
@@ -244,7 +241,7 @@ def last_seen_note(entry: UsageEntry) -> str | None:
     )
 
 
-def _usage_entry_lines(entry: UsageEntry, *, precision: int = 0) -> list[str]:
+def _usage_entry_lines(entry: UsageEntry) -> list[str]:
     """Styled usage lines (sans indent) for one account's entry.
 
     Sentinel states render their note first, with a supplementary "last seen"
@@ -260,7 +257,7 @@ def _usage_entry_lines(entry: UsageEntry, *, precision: int = 0) -> list[str]:
             out.append(f"{dimmed('└')} {muted(last_seen)}")
         return out
     if entry.last_good is not None:
-        lines = _format_usage_lines(entry.last_good, entry.fetched_at, precision=precision)
+        lines = _format_usage_lines(entry.last_good, entry.fetched_at)
         if (
             lines
             and entry.age_s is not None
@@ -5754,7 +5751,7 @@ class ClaudeAccountSwitcher:
             for section in tool.sections:
                 if section.label is not None:
                     print(f"    {muted(section.label)}")
-                for line in _usage_entry_lines(section.entry, precision=int(tool.key == "antigravity")):
+                for line in _usage_entry_lines(section.entry):
                     print(f"     {line}")
             if tool.note:
                 print(f"     {muted(tool.note)}")

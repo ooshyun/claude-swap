@@ -2582,15 +2582,15 @@ class TestConfigScreen:
 
 
 
-def test_antigravity_block_keeps_fractional_and_zero_windows(antigravity_tool):
+def test_antigravity_block_renders_each_section(antigravity_tool):
     from claude_swap.tui.widgets import tool_block_text
 
     plain = tool_block_text(antigravity_tool, 60, now=1796117220.918).plain
     assert plain == (
         "    Antigravity  [pro]\n"
         "    Gemini\n"
-        "    5h ──────────────── 1.4%\n"
-        "    7d ──────────────── 0.3%\n"
+        "    5h ────────────────   1%\n"
+        "    7d ────────────────   0%\n"
         "    Claude\n"
         "    5h ────────────────   0%\n"
         "    7d ────────────────   0%"
@@ -2611,14 +2611,14 @@ async def test_antigravity_in_dashboard_and_watch_panel(tmp_path, antigravity_to
         await settle(pilot)
         dashboard = app.screen.query_one(AccountsPanel).render().plain
         assert dashboard.index("Codex  [plus]") < dashboard.index("Antigravity  [pro]")
-        assert "Gemini" in dashboard and "1.4%" in dashboard and "0.3%" in dashboard
+        assert "    Gemini\n    5h" in dashboard and "    Claude\n    5h" in dashboard
         await pilot.press("w")
         await settle(pilot)
         panel = app.screen.query_one("#tools-panel", ToolsPanel)
         assert panel.display is True
         assert "Antigravity  [pro]" in panel.render().plain
         assert "    Claude\n" in panel.render().plain
-        assert panel.render().plain.count(" 0%") == 2
+        assert panel.render().plain.count(" 0%") == 3
         app.snapshot = dataclasses.replace(app.snapshot, tools=())
         await pilot.pause()
         assert panel.display is False

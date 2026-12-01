@@ -1351,8 +1351,8 @@ class TestListAccountsCodex:
         assert output.index("Codex [plus]") < output.index("Antigravity [pro]")
         assert output.split("Antigravity [pro]", 1)[1].split("\n\n", 1)[0] + "\n" == (
             "\n    Gemini\n"
-            "     ├ 5h: 1.4%\n"
-            "     └ 7d: 0.3%\n"
+            "     ├ 5h:   1%\n"
+            "     └ 7d:   0%\n"
             "    Claude\n"
             "     ├ 5h:   0%\n"
             "     └ 7d:   0%\n"
