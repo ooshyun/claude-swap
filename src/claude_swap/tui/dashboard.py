@@ -28,7 +28,7 @@ from textual.widgets import Footer, ListView, Static
 
 from claude_swap.models import AccountsSnapshot
 from claude_swap.tui.modals import ConfirmModal
-from claude_swap.tui.widgets import AccountItem, AccountsPanel, CodexPanel, MenuItem
+from claude_swap.tui.widgets import AccountItem, AccountsPanel, ToolsPanel, MenuItem
 
 if TYPE_CHECKING:
     from claude_swap.tui.app import CswapApp
@@ -380,11 +380,11 @@ class WatchScreen(AccountListScreen):
 
     def compose(self) -> ComposeResult:
         yield Static("", id="list-title")
-        # Codex sits right under the last account and scrolls with the list,
+        # Tool usage sits right under the last account and scrolls with the list,
         # but outside the ListView: its index math assumes AccountItem rows.
         with VerticalScroll(id="watch-scroll"):
             yield ListView(id="accounts")
-            yield CodexPanel(id="codex-panel")
+            yield ToolsPanel(id="tools-panel")
         yield Footer()
 
     def __init__(self) -> None:

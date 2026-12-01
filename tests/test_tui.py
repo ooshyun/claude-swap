@@ -121,10 +121,10 @@ class FakeSwitcher:
         self,
         accounts: list[AccountSnapshot],
         backup_dir: Path,
-        codex=None,
+        tools=(),
     ):
         self._accounts = list(accounts)
-        self.codex = codex
+        self.tools = tools
         self.backup_dir = backup_dir
         self.active = next(
             (a.number for a in accounts if a.is_active), None
@@ -141,7 +141,7 @@ class FakeSwitcher:
             active_number=self.active,
             accounts=tuple(self._accounts),
             taken_at=time.time(),
-            codex=self.codex,
+            tools=self.tools,
         )
 
     def current_account_number(self) -> str | None:
@@ -293,12 +293,14 @@ class BlockingSnapshotSwitcher(FakeSwitcher):
 
 
 def make_codex(source: str = "live"):
-    from claude_swap.codex_usage import CodexUsage
+    from claude_swap.tool_usage import ToolSection, ToolUsage
 
-    return CodexUsage(
+    return ToolUsage(
+        key="codex",
+        name="Codex",
         plan="plus",
-        entry=make_entry(None, 27.0),
-        source=source,
+        sections=(ToolSection(None, make_entry(None, 27.0)),),
+        note="from last Codex session" if source == "session-log" else None,
     )
 
 
@@ -1165,7 +1167,7 @@ class TestCodexBlock:
         return [make_account(1, active=True), make_account(2)]
 
     async def test_panel_shows_codex_when_present(self, tmp_path):
-        fake = FakeSwitcher(self._accounts(), tmp_path, codex=make_codex())
+        fake = FakeSwitcher(self._accounts(), tmp_path, tools=(make_codex(),))
         app = make_app(fake)
         async with app.run_test(size=(100, 40)) as pilot:
             await settle(pilot)
@@ -1178,7 +1180,7 @@ class TestCodexBlock:
 
     async def test_panel_notes_session_log_source(self, tmp_path):
         fake = FakeSwitcher(
-            self._accounts(), tmp_path, codex=make_codex("session-log")
+            self._accounts(), tmp_path, tools=(make_codex("session-log"),)
         )
         app = make_app(fake)
         async with app.run_test(size=(100, 40)) as pilot:
@@ -1198,21 +1200,21 @@ class TestCodexBlock:
 
     async def test_watch_screen_codex_panel(self, tmp_path):
         for codex, shown in ((make_codex(), True), (None, False)):
-            app = make_app(FakeSwitcher(self._accounts(), tmp_path, codex=codex))
+            app = make_app(FakeSwitcher(self._accounts(), tmp_path, tools=(codex,) if codex else ()))
             async with app.run_test(size=(100, 40)) as pilot:
                 await settle(pilot)
                 await pilot.press("w")
                 await pilot.pause()
-                from claude_swap.tui.widgets import CodexPanel
+                from claude_swap.tui.widgets import ToolsPanel
 
-                panel = app.screen.query_one("#codex-panel", CodexPanel)
+                panel = app.screen.query_one("#tools-panel", ToolsPanel)
                 assert panel.display is shown
                 if shown:
                     plain = panel.render().plain
                     assert "    Codex  [plus]" in plain and "27%" in plain
 
     async def test_watch_codex_sits_right_under_the_last_account(self, tmp_path):
-        app = make_app(FakeSwitcher(self._accounts(), tmp_path, codex=make_codex()))
+        app = make_app(FakeSwitcher(self._accounts(), tmp_path, tools=(make_codex(),)))
         async with app.run_test(size=(100, 60)) as pilot:
             await settle(pilot)
             await pilot.press("w")
@@ -1220,14 +1222,14 @@ class TestCodexBlock:
             from textual.widgets import ListView
 
             accounts = app.screen.query_one("#accounts", ListView)
-            codex = app.screen.query_one("#codex-panel")
+            codex = app.screen.query_one("#tools-panel")
             assert codex.region.y == accounts.region.bottom
 
     async def test_watch_cursor_scrolls_into_view_past_the_screen(self, tmp_path):
         fake = FakeSwitcher(
             [make_account(i, active=(i == 1)) for i in range(1, 9)],
             tmp_path,
-            codex=make_codex(),
+            tools=(make_codex(),),
         )
         app = make_app(fake)
         async with app.run_test(size=(100, 24)) as pilot:

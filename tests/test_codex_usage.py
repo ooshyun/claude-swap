@@ -107,8 +107,8 @@ def test_window_mapping(tmp_path, home):
     net = _Net(_body(primary=(27, 604800), secondary=(40, 18000)))
     usage = _read(tmp_path, home, net)
     assert usage.plan == "plus"
-    assert usage.source == "live"
-    good = usage.entry.last_good
+    assert usage.note is None
+    good = usage.sections[0].entry.last_good
     assert good["seven_day"]["pct"] == 27.0
     assert good["five_hour"]["pct"] == 40.0
     assert good["seven_day"]["resets_at"].endswith("Z")
@@ -116,7 +116,7 @@ def test_window_mapping(tmp_path, home):
 
 def test_other_window_length_goes_to_scoped(tmp_path, home):
     net = _Net(_body(primary=(12, 3600 * 3), secondary=(8, 86400 * 2)))
-    good = _read(tmp_path, home, net).entry.last_good
+    good = _read(tmp_path, home, net).sections[0].entry.last_good
     assert [(w["name"], w["pct"]) for w in good["scoped"]] == [("3h", 12.0), ("2d", 8.0)]
     assert "five_hour" not in good
 
@@ -149,8 +149,8 @@ def test_live_success_writes_cache_and_second_call_skips_network(tmp_path, home)
     assert cached["fetchedAt"] == NOW
     second = _read(tmp_path, home, net, now=NOW + 100)
     assert len(net.requests) == 1
-    assert second.entry.last_good == first.entry.last_good
-    assert second.entry.age_s == 100
+    assert second.sections[0].entry.last_good == first.sections[0].entry.last_good
+    assert second.sections[0].entry.age_s == 100
     _read(tmp_path, home, net, now=NOW + 200)
     assert len(net.requests) == 2
 
@@ -160,18 +160,18 @@ def test_401_falls_back_to_session_log_with_only_the_usage_get(tmp_path, home):
     auth_before = (home / "auth.json").read_text()
     net = _Net(status=401)
     usage = _read(tmp_path, home, net)
-    assert usage.source == "session-log"
+    assert usage.note == "from last Codex session"
     expected = datetime(2026, 10, 17, 14, 35, 22, 416000, tzinfo=timezone.utc).timestamp()
-    assert usage.entry.fetched_at == expected
-    assert usage.entry.last_error == "http-401"
-    assert usage.entry.last_good["seven_day"]["pct"] == 31.0
+    assert usage.sections[0].entry.fetched_at == expected
+    assert usage.sections[0].entry.last_error == "http-401"
+    assert usage.sections[0].entry.last_good["seven_day"]["pct"] == 31.0
     assert usage.plan == ""
     assert [(r.full_url, r.get_method()) for r in net.requests] == [(URL, "GET")]
     assert net.requests[0].get_header("Authorization") == "Bearer tok"
     assert net.requests[0].get_header("Chatgpt-account-id") == "acct-1"
     again = _read(tmp_path, home, net, now=NOW + 30)
     assert len(net.requests) == 1  # inside the 60 s retry gate
-    assert again.source == "session-log"
+    assert again.note == "from last Codex session"
     assert (home / "auth.json").read_text() == auth_before
 
 
@@ -180,9 +180,9 @@ def test_failure_keeps_newer_cached_live_data(tmp_path, home):
     _read(tmp_path, home, _Net(_body(primary=(50, 604800))), now=NOW)
     net = _Net(status=500)
     usage = _read(tmp_path, home, net, now=NOW + 400)
-    assert usage.source == "live"
-    assert usage.entry.last_good["seven_day"]["pct"] == 50.0
-    assert usage.entry.last_error == "http-500"
+    assert usage.note is None
+    assert usage.sections[0].entry.last_good["seven_day"]["pct"] == 50.0
+    assert usage.sections[0].entry.last_error == "http-500"
 
 
 def test_fetch_false_never_calls_urlopen(tmp_path, home):
@@ -191,7 +191,7 @@ def test_fetch_false_never_calls_urlopen(tmp_path, home):
     assert net.requests == []
     _session_log(home)
     usage = _read(tmp_path, home, net, fetch=False)
-    assert usage.source == "session-log"
+    assert usage.note == "from last Codex session"
     assert net.requests == []
 
 
@@ -200,11 +200,11 @@ def test_codex_home_env_is_respected(tmp_path, home, monkeypatch):
     net = _Net(_body())
     with patch("urllib.request.urlopen", net):
         usage = read_codex_usage(tmp_path / "cache", now=NOW)
-    assert usage is not None and usage.entry.last_good["seven_day"]["pct"] == 27.0
+    assert usage is not None and usage.sections[0].entry.last_good["seven_day"]["pct"] == 27.0
 
 
 def test_never_raises(tmp_path, home):
     with patch.object(codex_usage, "_fetch_live", side_effect=RuntimeError("boom")):
         usage = read_codex_usage(tmp_path / "cache", codex_home=home, now=NOW)
-    assert usage.entry.last_good is None
-    assert usage.entry.last_error == "RuntimeError"
+    assert usage.sections[0].entry.last_good is None
+    assert usage.sections[0].entry.last_error == "RuntimeError"

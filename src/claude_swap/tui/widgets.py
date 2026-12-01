@@ -16,7 +16,7 @@ from textual.widgets import ListItem, Static
 
 from claude_swap import pace
 from claude_swap.json_output import USAGE_API_KEY
-from claude_swap.codex_usage import CodexUsage
+from claude_swap.tool_usage import ToolUsage
 from claude_swap.models import AccountSnapshot
 from claude_swap.switcher import ERROR_NOTES
 from claude_swap.usage_store import STALE_OK_S, UsageEntry
@@ -258,38 +258,41 @@ def _append_usage_bars(
         )
 
 
-def codex_block_text(
-    codex: CodexUsage,
+def tool_block_text(
+    tool: ToolUsage,
     width: int,
     *,
     now: float | None = None,
     palette: Palette = Palette.DARK,
 ) -> Text:
-    """Read-only Codex block: a header (no slot number, never active) plus
-    the same bar rows an account card shows."""
+    """Read-only tool header and section bars, without switch controls."""
     now = now if now is not None else time.time()
-    entry = codex.entry
     text = Text()
-    # Four columns stand in for an account card's "NN  " slot number.
-    text.append("    Codex", style=f"bold {palette.foreground}")
-    if codex.plan:
-        text.append(f"  [{codex.plan}]", style=palette.muted)
-    age = data.format_age(entry.age_s)
+    text.append(f"    {tool.name}", style=f"bold {palette.foreground}")
+    if tool.plan:
+        text.append(f"  [{tool.plan}]", style=palette.muted)
+    age = data.format_age(tool.sections[0].entry.age_s) if tool.sections else ""
     if age:
         text.append(f"   {age}", style=palette.muted)
-    rows = usage_rows(entry.last_good, now, entry.fetched_at)
-    if not rows:
+    has_rows = False
+    for section in tool.sections:
+        entry = section.entry
+        if section.label is not None:
+            text.append(f"\n    {section.label}", style=palette.muted)
+        rows = usage_rows(entry.last_good, now, entry.fetched_at)
+        if not rows:
+            text.append("\n    ")
+            text.append("usage unavailable", style=palette.muted)
+            if entry.last_error:
+                note = ERROR_NOTES.get(entry.last_error, entry.last_error)
+                text.append(f" · {note}", style=palette.muted)
+            continue
+        has_rows = True
+        # The threshold belongs to Claude auto-switch, not external tools.
+        _append_usage_bars(text, entry, rows, width, threshold=None, palette=palette)
+    if has_rows and tool.note:
         text.append("\n    ")
-        text.append("usage unavailable", style=palette.muted)
-        if entry.last_error:
-            note = ERROR_NOTES.get(entry.last_error, entry.last_error)
-            text.append(f" · {note}", style=palette.muted)
-        return text
-    # No threshold tick: it is the Claude auto-switch trigger, meaningless here.
-    _append_usage_bars(text, entry, rows, width, threshold=None, palette=palette)
-    if codex.source == "session-log":
-        text.append("\n    ")
-        text.append("from last Codex session", style=palette.muted)
+        text.append(tool.note, style=palette.muted)
     return text
 
 
@@ -398,9 +401,10 @@ class AccountsPanel(Static):
                 )
             elif self._show_minis:
                 blocks.append(mini_account_text(acc, now, palette=palette))
-        if self._show_minis and snap.codex is not None:
-            blocks.append(
-                codex_block_text(snap.codex, width, now=now, palette=palette)
+        if self._show_minis:
+            blocks.extend(
+                tool_block_text(tool, width, now=now, palette=palette)
+                for tool in snap.tools
             )
         if not blocks:
             return Text("no active managed login", style=palette.muted)
@@ -416,9 +420,8 @@ class AccountsPanel(Static):
         return text
 
 
-class CodexPanel(Static):
-    """Read-only Codex usage block shown under a ListView of accounts;
-    hidden while the snapshot carries no Codex data."""
+class ToolsPanel(Static):
+    """Read-only tool usage below the account list, hidden when absent."""
 
     def on_mount(self) -> None:
         self.display = False
@@ -426,18 +429,19 @@ class CodexPanel(Static):
         self.watch(self.app, "theme", lambda _t: self.refresh(layout=True))
 
     def _on_snapshot(self, snap: "AccountsSnapshot | None") -> None:
-        codex = snap.codex if snap is not None else None
-        self.display = codex is not None
+        self.display = bool(snap.tools) if snap is not None else False
         self.refresh(layout=True)
 
     def render(self) -> Text:
         app: "CswapApp" = self.app  # type: ignore[assignment]
         snap = app.snapshot
-        if snap is None or snap.codex is None:
+        if snap is None or not snap.tools:
             return Text("")
-        return codex_block_text(
-            snap.codex, (self.size.width or 80) - 2,
-            palette=Palette.from_theme(app.current_theme),
+        now = time.time()
+        palette = Palette.from_theme(app.current_theme)
+        return Text("\n\n").join(
+            tool_block_text(tool, (self.size.width or 80) - 2, now=now, palette=palette)
+            for tool in snap.tools
         )
 
 

@@ -18,13 +18,13 @@ import logging
 import os
 import time
 import urllib.request
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from claude_swap import oauth, poll_policy
 from claude_swap.settings import atomic_write_json
 from claude_swap.usage_store import UsageEntry
+from claude_swap.tool_usage import ToolSection, ToolUsage
 
 _logger = logging.getLogger(__name__)
 
@@ -38,20 +38,6 @@ _SESSION_FILES_TRIED = 5
 
 _FIVE_HOUR_S = 5 * 3600
 _SEVEN_DAY_S = 7 * 86400
-
-
-@dataclass(frozen=True)
-class CodexUsage:
-    """Codex's usage as one display unit.
-
-    ``entry.last_good`` is in the ``oauth.build_usage_result`` shape so the
-    existing renderers work unchanged. ``source`` is ``"live"`` (the wham
-    endpoint) or ``"session-log"`` (the last rate-limit line Codex logged).
-    """
-
-    plan: str
-    entry: UsageEntry
-    source: str
 
 
 def _codex_home(codex_home: Path | None) -> Path:
@@ -204,7 +190,7 @@ def _load_cache(path: Path) -> dict | None:
     return data
 
 
-def _to_result(cache: dict, now: float) -> CodexUsage:
+def _to_result(cache: dict, now: float) -> ToolUsage:
     fetched_at = cache.get("fetchedAt")
     entry = UsageEntry(
         last_good=cache.get("lastGood"),
@@ -213,8 +199,12 @@ def _to_result(cache: dict, now: float) -> CodexUsage:
         last_attempt_at=cache.get("lastAttemptAt"),
         last_error=cache.get("lastError"),
     )
-    return CodexUsage(
-        plan=cache.get("plan") or "", entry=entry, source=cache.get("source") or "live"
+    return ToolUsage(
+        key="codex",
+        name="Codex",
+        plan=cache.get("plan") or "",
+        sections=(ToolSection(label=None, entry=entry),),
+        note=("from last Codex session" if cache.get("source") == "session-log" else None),
     )
 
 
@@ -224,7 +214,7 @@ def read_codex_usage(
     fetch: bool = True,
     codex_home: Path | None = None,
     now: float | None = None,
-) -> CodexUsage | None:
+) -> ToolUsage | None:
     """Codex's current usage, or None when Codex is not logged in.
 
     Served from ``<cache_dir>/codex_usage.json`` while it is younger than
@@ -248,7 +238,7 @@ def read_codex_usage(
 
 def _read(
     cache_path: Path, cache: dict | None, fetch: bool, home: Path, now: float
-) -> CodexUsage | None:
+) -> ToolUsage | None:
     login = _read_login(home)
     if login is None:
         # Logged out (or switched to an API key): a leftover cache would show
@@ -289,7 +279,7 @@ def _read(
 
 def _fallback(
     cache_path: Path, cache: dict | None, home: Path, now: float, error: str | None
-) -> CodexUsage | None:
+) -> ToolUsage | None:
     """Pick the newer of cached data and the session log; record the error."""
     chosen = dict(cache) if cache else None
     log = _session_log_usage(home, now)

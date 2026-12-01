@@ -1281,19 +1281,21 @@ class TestListAccountsCodex:
 
     @staticmethod
     def _codex(source: str = "live"):
-        from claude_swap.codex_usage import CodexUsage
+        from claude_swap.tool_usage import ToolSection, ToolUsage
         from claude_swap.usage_store import UsageEntry
 
-        return CodexUsage(
+        return ToolUsage(
+            key="codex",
+            name="Codex",
             plan="plus",
-            entry=UsageEntry(
+            sections=(ToolSection(None, UsageEntry(
                 last_good={"seven_day": {
                     "pct": 27.0, "resets_at": "2099-01-01T00:00:00Z",
                 }},
                 fetched_at=time.time() - 5,
                 age_s=5.0,
-            ),
-            source=source,
+            )),),
+            note="from last Codex session" if source == "session-log" else None,
         )
 
     def _switcher(self, sample_sequence_data):
